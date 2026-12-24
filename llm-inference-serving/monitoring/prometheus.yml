@@ -1,0 +1,13 @@
+# Prometheus：每 2 秒抓一次 vLLM 和网关的 /metrics
+# Scrape vLLM and the gateway every 2 s (short interval so load tests show up clearly)
+global:
+  scrape_interval: 2s
+  evaluation_interval: 2s
+
+scrape_configs:
+  - job_name: vllm
+    static_configs:
+      - targets: ["127.0.0.1:8000"]
+  - job_name: gateway
+    static_configs:
+      - targets: ["127.0.0.1:8080"]

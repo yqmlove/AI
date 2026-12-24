@@ -1,0 +1,13 @@
+{
+  "max_concurrency": 8,
+  "max_queue": 16,
+  "queue_timeout_s": 30,
+  "default_max_tokens": 128,
+  "routes": {
+    "mlx-community/Qwen3.5-0.8B-MLX-4bit": "http://127.0.0.1:8000"
+  },
+  "keys": {
+    "dev-key-alice": {"name": "alice", "tokens_per_minute": 100000},
+    "dev-key-bob":   {"name": "bob",   "tokens_per_minute": 600}
+  }
+}
