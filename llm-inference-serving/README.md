@@ -41,7 +41,7 @@ The engine started only on the fourth attempt. Each failure was the same error (
 
 **What the engine allocated (from the startup log and `/metrics`):**
 
-- KV cache pool: 256 MiB → **5,120 tokens**, 40 blocks of 544 tokens each
+- KV cache pool: 256 MiB → **5,120 tokens**, about 9 blocks of 544 tokens each
 - **Maximum concurrency: 5 requests** at 1,024 tokens per request
 - Prefix caching and chunked prefill enabled
 
