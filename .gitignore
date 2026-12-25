@@ -17,3 +17,10 @@ lorawan-rag/data/
 README.zh-CN.md
 **/README.zh-CN.md
 lorawan-rag/docs/architecture.zh-CN.svg
+lorawan-noc-agent/docs/architecture.zh-CN.svg
+
+# Secrets and per-run outputs of the agent project
+.env
+**/.env
+lorawan-noc-agent/runs/
+lorawan-noc-agent/scenarios/*.db
