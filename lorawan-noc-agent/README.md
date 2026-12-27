@@ -156,11 +156,13 @@ python -m eval.summarize                                 # table of every run in
 |---|---|
 | `sim/radio.py`, `sim/topology.py`, `sim/simulator.py` | Radio model, network layout, event-driven simulator, fix actions |
 | `sim/faults.py`, `sim/scenarios.py` | Faults, decoys, tickets, ground truth, past incidents; the 50 scenarios (`scenarios/scenarios.jsonl`) |
-| `agent/tools.py`, `agent/agent.py`, `agent/llm.py` | Tools, the agent loop and system prompt, the OpenAI client |
+| `agent/tools.py`, `agent/agent.py`, `agent/llm.py` | Tools, the agent loop, the OpenAI client |
+| `agent/system_prompt.md` | The system prompt, loaded by `agent.py`; `{now}` and `{budget}` are filled in at run time |
 | `run_incident.py` | One incident with human approval |
 | `eval/run_eval.py`, `eval/score.py`, `eval/summarize.py` | Batch runs (resumable, 4 in parallel), scoring and prices, the results table |
 | `tests/check_faults.py`, `tests/test_agent_offline.py` | Simulator checks; offline test of the agent |
 | `docs/make_architecture.py` | Generates the architecture diagrams |
+| `AGENTS.md` | Instructions for AI coding agents working on this repo (setup, tests, rules) |
 
 ## Limitations and next steps
 
