@@ -145,13 +145,20 @@ The trace showed why it spent so many calls: it asked `list_events` for `resourc
 | System prompt from `agent/system_prompt.md` | The same text is sent as the server's `instructions` |
 | One scenario per run | `start_incident(scenario_id)` opens one; `--score` returns the score with the report |
 
-Connect it to Claude Code:
+To use it, install the MCP SDK (`pip install "mcp>=2.3,<3"`) and add this entry to your AI coding tool's MCP configuration (for example Claude Code, Cursor or Claude Desktop), with the full path to this folder:
 
-```bash
-pip install "mcp>=2.3,<3"
-claude mcp add lorawan-noc -- python /full/path/to/lorawan-noc-agent/mcp_server.py --score
-# then in Claude Code: "start incident s031 and fix it"
+```json
+{
+  "mcpServers": {
+    "lorawan-noc": {
+      "command": "python3",
+      "args": ["/full/path/to/lorawan-noc-agent/mcp_server.py", "--score"]
+    }
+  }
+}
 ```
+
+Then ask the tool to "start incident s031 and fix it".
 
 `python -m tests.test_mcp_server` starts the server as a subprocess, talks to it over stdio with a scripted client and solves s031 (no API calls).
 
