@@ -133,6 +133,28 @@ In run 3 the agent missed one subband-mismatch scenario (s026). Its report named
 
 The trace showed why it spent so many calls: it asked `list_events` for `resource_type="gateway"`, but configuration changes are logged as `resource_type="config"`, so the subband change was filtered out and the agent concluded there were "no relevant events". That is a tool design bug, not a model error: a filter must not hide the most important evidence. I changed `list_events` so a resource-type filter also returns the configuration changes made to that type of resource. Run 7 repeats run 3 with this fix: all 50 incidents solved, s026 included. **When an agent fails, read the trace before changing the prompt or the model: here the cause was what a tool returned.**
 
+## The tools as an MCP server
+
+`mcp_server.py` serves the same tools over the [Model Context Protocol](https://modelcontextprotocol.io), so any MCP client (Claude Code, Cursor, Codex) can work an incident on the simulated network. It adds only the transport; the tools are the `NocTools` class the agent uses.
+
+| Agent in this repo | MCP server |
+|---|---|
+| Tool specs passed to the OpenAI API in `tools=[...]` | Clients discover them with `tools/list` |
+| `tools.call()` runs in the agent's process | The client sends `tools/call`; the server runs the tool and returns JSON |
+| `propose_fix` asks the approver callback | Applied when called: the client asks the user before any tool that is not read-only (the six query tools are marked `readOnlyHint`) |
+| System prompt from `agent/system_prompt.md` | The same text is sent as the server's `instructions` |
+| One scenario per run | `start_incident(scenario_id)` opens one; `--score` returns the score with the report |
+
+Connect it to Claude Code:
+
+```bash
+pip install "mcp>=2.3,<3"
+claude mcp add lorawan-noc -- python /full/path/to/lorawan-noc-agent/mcp_server.py --score
+# then in Claude Code: "start incident s031 and fix it"
+```
+
+`python -m tests.test_mcp_server` starts the server as a subprocess, talks to it over stdio with a scripted client and solves s031 (no API calls).
+
 ## Running it
 
 Requires Python 3.11 with `openai`, `python-dotenv`; `search_docs` also needs the Project 2 index in `../lorawan-rag` (`chromadb`, `fastembed`, `rank_bm25`). Without it the tool returns an error and the agent continues.
@@ -141,6 +163,7 @@ Requires Python 3.11 with `openai`, `python-dotenv`; `search_docs` also needs th
 # the OpenAI key goes in .env (ignored by git): OPENAI_API_KEY=...
 python -m tests.check_faults            # every fault shows its symptom, and the fix removes it
 python -m tests.test_agent_offline      # agent loop, tools and scoring with a scripted fake model; no API calls
+python -m tests.test_mcp_server         # the MCP server over stdio with a scripted client; no API calls
 
 python run_incident.py s031             # watch one incident; approve each fix with y / n
 python run_incident.py s031 --auto-approve --model gpt-6.1-terra
@@ -159,8 +182,9 @@ python -m eval.summarize                                 # table of every run in
 | `agent/tools.py`, `agent/agent.py`, `agent/llm.py` | Tools, the agent loop, the OpenAI client |
 | `agent/system_prompt.md` | The system prompt, loaded by `agent.py`; `{now}` and `{budget}` are filled in at run time |
 | `run_incident.py` | One incident with human approval |
+| `mcp_server.py` | The tools as an MCP server (stdio) |
 | `eval/run_eval.py`, `eval/score.py`, `eval/summarize.py` | Batch runs (resumable, 4 in parallel), scoring and prices, the results table |
-| `tests/check_faults.py`, `tests/test_agent_offline.py` | Simulator checks; offline test of the agent |
+| `tests/check_faults.py`, `tests/test_agent_offline.py`, `tests/test_mcp_server.py` | Simulator checks; offline tests of the agent and the MCP server |
 | `docs/make_architecture.py` | Generates the architecture diagrams |
 | `AGENTS.md` | Instructions for AI coding agents working on this repo (setup, tests, rules) |
 
