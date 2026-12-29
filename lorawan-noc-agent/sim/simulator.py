@@ -92,7 +92,9 @@ class Simulator:
         self.dl_pending = {}         # device_id -> [downlink ids]
         self.applied_fixes = []
 
-        self.db = sqlite3.connect(db_path)
+        # check_same_thread=False: LangChain's agent runs tools in worker threads (NocMiddleware in
+        # agent/agent_lc.py runs them one at a time, so the connection is never used by two threads at once)
+        self.db = sqlite3.connect(db_path, check_same_thread=False)
         self.db.executescript(SCHEMA)
         self._init_links()
         self._init_schedule()

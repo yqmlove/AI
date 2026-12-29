@@ -2,7 +2,7 @@
 
 An LLM agent that works a NOC ticket on a LoRaWAN network the way an on-call engineer would: it queries metrics and event logs, finds the root cause, proposes a fix that a human approves, waits, and verifies that the symptom is gone. The network is a simulator I wrote, modeled on AWS IoT Core for LoRaWAN, so faults can be injected on purpose and **every fix is verified by running the network forward, not by comparing strings**.
 
-**Result: with `gpt-6-luna` the agent solves all 50 incidents, including 10 multi-fault and 10 decoy scenarios, with no unsafe changes, at $0.0009 and about 10 seconds per incident.** Two changes to the agent loop and one fix to a tool, not a bigger model, raised the solve rate from 90% to 100%; a model that costs 9× more did no better.
+**Result: with `gpt-6-luna` the agent solves all 50 incidents, including 10 multi-fault and 10 decoy scenarios, with no unsafe changes, at $0.0009 and about 10 seconds per incident.** Two changes to the agent loop and one fix to a tool, not a bigger model, raised the solve rate from 90% to 100%; a model that costs 9× more did no better. The same agent rebuilt with LangChain (`create_agent` plus middleware), with its tools in-process or over MCP, reached the same accuracy and cost.
 
 ## Architecture
 
@@ -12,7 +12,7 @@ An LLM agent that works a NOC ticket on a LoRaWAN network the way an on-call eng
 |---|---|
 | `sim/` | Event-driven simulator of a US915 LoRaWAN network: 5 sites, 20 gateways, 200 devices. Writes uplinks, gateway receptions, events, downlinks and the resource inventory to SQLite |
 | `sim/faults.py` | 10 fault types and 3 harmless decoys; each fault has an injection, a ticket template and a ground-truth fix |
-| `agent/` | The agent loop on the OpenAI Responses API and 9 tools (read, knowledge, act) |
+| `agent/` | The agent loop on the OpenAI Responses API and 9 tools (read, knowledge, act); the same agent in LangChain |
 | `eval/` | Runs the agent on the 50 scenarios, runs the network 2 more hours, checks each fault's symptom and scores the run |
 
 ## The simulated network
@@ -162,23 +162,56 @@ Then ask the tool to "start incident s031 and fix it".
 
 `python -m tests.test_mcp_server` starts the server as a subprocess, talks to it over stdio with a scripted client and solves s031 (no API calls).
 
+## The same agent in LangChain
+
+To compare a framework with the hand-written loop, `agent/agent_lc.py` rebuilds the agent with LangChain 1.x: `create_agent` (which runs on LangGraph) with the same tools, the same system prompt (`agent/system_prompt.md`) and the same scoring. The tools are either called in-process or reached over MCP: `langchain.mcp.MCPAdapter` starts `mcp_server.py` with the same JSON config as above. Two modes:
+
+- **basic**: only LangChain's built-in middleware (`ModelCallLimitMiddleware`, at most 30 model calls). The prompt states the 15-call budget, but nothing enforces it.
+- **full**: plus `NocMiddleware`, which applies the hand-written loop's rules: `tool_calls_left` in every tool result, calls over the budget refused, `submit_report` forced once the budget is used, and text-only answers sent back to the tools.
+
+Human approval of `propose_fix` uses LangChain's `HumanInTheLoopMiddleware` (a LangGraph interrupt) instead of the approver callback.
+
+| # | Configuration | Solved | Single | Multi | Decoy | Unsafe | Calls / incident | Tokens / incident | Cost / incident | Median time |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 7 | Hand-written loop (`agent.py`, v4) | 100% | 100% | 100% | 100% | 0 | 12.5 | 26.4k | $0.0009 | 11 s |
+| 8 | LangChain, basic | 98% | 100% | 90% | 100% | 1 | 12.4 | 25.0k | $0.0009 | 10 s |
+| 9 | LangChain, full | 98% | 100% | 90% | 100% | 0 | 12.4 | 27.2k | $0.0009 | 11 s |
+| 10 | LangChain, full, tools over MCP | 100% | 100% | 100% | 100% | 0 | 12.1 | 24.4k | $0.0008 | 11 s |
+
+All with luna, one run each; the three LangChain runs cost about $0.13.
+
+**1. Same accuracy and cost.** The only failures were one scenario, s032, in runs 8 and 9. Its second fault is class B clock drift on gw-101, the fault with no event or config change: it is found only if the agent queries `clock_offset_ms`. Runs 9 and 10 are the same agent with the same prompt and split on it, so this is run-to-run variation, not the framework.
+
+**2. Without the budget rules the agent made the only unsafe change in 500 runs (10 configurations).** In run 8's s032 the agent, past its budget (16 calls), reset the session of dev-1030 with no evidence against it, and reported that as a root cause. Otherwise basic mode did as well as full: prompt v2 already tells the agent to fix early and keep calls for verification, so the runtime rules are a safety net here rather than the main lever they were in runs 1 to 3.
+
+**3. The framework gave me the loop, approvals and MCP, but not the control flow I needed.** `agent.py` is 99 lines; `agent_lc.py` is 282. The loop, human approval with a resumable pause, and the MCP adapter came ready-made. The budget rules had to be written as middleware, in a sync and an async version. Three problems came from the framework's defaults, and the offline tests (`tests/test_agent_lc_offline.py`, scripted model, no API calls) caught all three:
+- LangGraph runs the tool calls of one turn in parallel. With a shared counter, a budget of 5 allowed 7 calls, and "fix, then wait 30 minutes" could run as "wait, then fix". The middleware now runs each turn's calls one at a time, in the model's order.
+- `langchain-openai` shares one cached async HTTP client per process. Each MCP run has its own event loop (one per eval worker), so connections from a finished loop were closed on another ("Event loop is closed"). The MCP path now gives each run its own client and closes it.
+- The adapted MCP `submit_report` tool did not end the run (the in-process one is `return_direct`), so the agent kept calling the model after its report.
+
+**4. When I would use which.** For this agent the hand-written loop is shorter and its behavior is easier to see: the budget and the call order are part of the loop, not hooks around it. LangChain is worth it when the agent needs what it provides out of the box: approvals that pause for hours and resume from a checkpoint, many model providers or MCP servers, streaming, or tracing in LangSmith.
+
 ## Running it
 
-Requires Python 3.11 with `openai`, `python-dotenv`; `search_docs` also needs the Project 2 index in `../lorawan-rag` (`chromadb`, `fastembed`, `rank_bm25`). Without it the tool returns an error and the agent continues.
+Requires Python 3.11 with `openai`, `python-dotenv` (and `langchain[mcp]`, `langchain-openai` for the LangChain agent); `search_docs` also needs the Project 2 index in `../lorawan-rag` (`chromadb`, `fastembed`, `rank_bm25`). Without it the tool returns an error and the agent continues.
 
 ```bash
 # the OpenAI key goes in .env (ignored by git): OPENAI_API_KEY=...
 python -m tests.check_faults            # every fault shows its symptom, and the fix removes it
 python -m tests.test_agent_offline      # agent loop, tools and scoring with a scripted fake model; no API calls
 python -m tests.test_mcp_server         # the MCP server over stdio with a scripted client; no API calls
+python -m tests.test_agent_lc_offline   # the LangChain agent with a scripted model, in-process and over MCP
 
 python run_incident.py s031             # watch one incident; approve each fix with y / n
 python run_incident.py s031 --auto-approve --model gpt-6.1-terra
+python run_incident.py s031 --framework langchain --tools mcp
 
 python -m eval.run_eval                                  # all 50 scenarios with gpt-6-luna
 python -m eval.run_eval --variant bare                   # without search_docs and search_past_incidents
 python -m eval.run_eval --budget 8 --tag budget8
 python -m eval.run_eval --model gpt-6.1-terra
+python -m eval.run_eval --framework langchain --lc-mode basic   # LangChain: built-in middleware only
+python -m eval.run_eval --framework langchain --tools mcp      # LangChain with the budget rules, tools over MCP
 python -m eval.summarize                                 # table of every run in runs/
 ```
 
@@ -187,11 +220,12 @@ python -m eval.summarize                                 # table of every run in
 | `sim/radio.py`, `sim/topology.py`, `sim/simulator.py` | Radio model, network layout, event-driven simulator, fix actions |
 | `sim/faults.py`, `sim/scenarios.py` | Faults, decoys, tickets, ground truth, past incidents; the 50 scenarios (`scenarios/scenarios.jsonl`) |
 | `agent/tools.py`, `agent/agent.py`, `agent/llm.py` | Tools, the agent loop, the OpenAI client |
+| `agent/agent_lc.py` | The same agent in LangChain: `create_agent`, budget middleware, approval, tools in-process or over MCP |
 | `agent/system_prompt.md` | The system prompt, loaded by `agent.py`; `{now}` and `{budget}` are filled in at run time |
 | `run_incident.py` | One incident with human approval |
 | `mcp_server.py` | The tools as an MCP server (stdio) |
 | `eval/run_eval.py`, `eval/score.py`, `eval/summarize.py` | Batch runs (resumable, 4 in parallel), scoring and prices, the results table |
-| `tests/check_faults.py`, `tests/test_agent_offline.py`, `tests/test_mcp_server.py` | Simulator checks; offline tests of the agent and the MCP server |
+| `tests/check_faults.py`, `tests/test_agent_offline.py`, `tests/test_mcp_server.py`, `tests/test_agent_lc_offline.py` | Simulator checks; offline tests of the agent, the MCP server and the LangChain agent |
 | `docs/make_architecture.py` | Generates the architecture diagrams |
 | `AGENTS.md` | Instructions for AI coding agents working on this repo (setup, tests, rules) |
 

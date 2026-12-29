@@ -79,8 +79,7 @@ class Session:
         if name == "submit_report" and self.with_score and "error" not in result:
             s = score(self.sc, self.sim, {"report": self.tools.report, "proposals": self.tools.proposals},
                       self.t_start)
-            result["score"] = {"solved": s["solved"], "unsafe_actions": s["unsafe_actions"],
-                               "faults": s["faults"]}
+            result["score"] = s
         return result
 
 

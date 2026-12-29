@@ -3,7 +3,7 @@
 Instructions for AI coding agents working on this project. For what the project does, see README.md.
 
 ## Setup
-- Python 3.11. Packages: `openai`, `python-dotenv`, and `mcp>=2.3,<3` for `mcp_server.py`. `search_docs` also uses the Project 2 index in
+- Python 3.11. Packages: `openai`, `python-dotenv`, `mcp>=2.3,<3` for `mcp_server.py`, and `langchain[mcp]`, `langchain-openai` for `agent/agent_lc.py`. `search_docs` also uses the Project 2 index in
   `../lorawan-rag` (`chromadb`, `fastembed`, `rank_bm25`); without it that tool returns an error and the
   agent continues.
 - The OpenAI key is read from `.env` (`OPENAI_API_KEY=...`). Never print it, commit it or write it into code.
@@ -13,12 +13,13 @@ Instructions for AI coding agents working on this project. For what the project 
 - `python -m tests.check_faults`: every fault shows its symptom on the simulator, and its fix removes it.
 - `python -m tests.test_agent_offline`: agent loop, tools and scoring with a scripted fake model.
 - `python -m tests.test_mcp_server`: the MCP server over stdio, with a scripted client.
+- `python -m tests.test_agent_lc_offline`: the LangChain agent with a scripted model, in-process and over MCP.
 - Do not run `eval.run_eval` or `run_incident.py` unless asked: they call the OpenAI API and cost money.
 
 ## Layout
 - `sim/`: simulator, faults and scenarios. `agent/`: tools, agent loop, OpenAI client. `eval/`: batch runs
   and scoring. `tests/`: the tests above. `mcp_server.py`: the same tools served over MCP.
-- `agent/system_prompt.md` is the agent's system prompt, read by `agent/agent.py`. Keep the `{now}` and
+- `agent/system_prompt.md` is the agent's system prompt, read by `agent/agent.py` and `agent/agent_lc.py`. Keep the `{now}` and
   `{budget}` placeholders. Any change to it is a new prompt version: re-run the evaluation and record the
   result in the README experiments table.
 
@@ -29,6 +30,8 @@ Instructions for AI coding agents working on this project. For what the project 
   The MCP server picks it up automatically; add it to `READ_ONLY` in `mcp_server.py` if it changes nothing.
 - `mcp_server.py` speaks MCP on stdout: never print to stdout there (tool output is redirected to stderr).
 - Tools return errors as `{"error": ...}` for the model to read; do not raise.
+- `agent/agent_lc.py` mirrors the budget rules of `agent/agent.py` in `NocMiddleware`; change both together.
+  LangGraph runs a turn's tool calls in parallel: keep the middleware's one-at-a-time ordering.
 - Keep the simulator deterministic: all randomness comes from the scenario seed.
 - `runs/`, `.env` and `scenarios/*.db` are not committed (see `.gitignore`).
 - Code, comments and the English README are in English. `README.zh-CN.md` stays local and is not committed.
